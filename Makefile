@@ -26,9 +26,9 @@ clean:  ## Clean the project
 	rm -rf build dist *.egg-info .venv .ruff_cache
 
 ##@ Maintainer
-build:  ## Build the package
+upload_pypi:  ## Upload latest version to PyPI
+	@echo Uploading to PyPI...
 	rm -rf dist
 	uv build
-
-upload_pypi: build  ## Upload latest version to PyPI
 	uv publish
+	@echo Done!
