@@ -1,14 +1,16 @@
 import sys
 
-from platform import release
 from argparse import ArgumentParser
+from io import TextIOWrapper
+from platform import release
 
-from . import __version__, Neofetch
+from . import Neofetch, __version__
+from .neofetch import AVAILABLE_COLOURS, COMPONENTS
 
 
 def shell() -> None:
     """ The shell function that parses the arguments and prints the output. """
-    parser = ArgumentParser(description="neofetch, but for Windows")
+    parser = ArgumentParser(prog="neofetch", description="neofetch, but for Windows")
 
     parser.add_argument(
         "-v", "--version",
@@ -18,7 +20,7 @@ def shell() -> None:
 
     parser.add_argument(
         "-c", "--colour", "--color",
-        help="Change colour of the text",
+        help=f"Change colour of the text ({', '.join(AVAILABLE_COLOURS)})",
         nargs="+",
         default=None
     )
@@ -57,7 +59,7 @@ def shell() -> None:
 
     parser.add_argument(
         "-i", "--ignore",
-        help="Ignore components (title, underline, os, uptime, ip, motherboard, cpu, gpu, ram, disk, linebreak, colours_1, colours_2)",
+        help=f"Ignore components ({', '.join(COMPONENTS)})",
         nargs="+",
         default=[]
     )
@@ -68,56 +70,32 @@ def shell() -> None:
         print(f"neofetch-win v{__version__}")
         sys.exit(0)
 
-    # Default values
-    only_ascii = False
-    stdout = False
-    display_art = True
-    art = None
-
-    # Check system version and set default colours
+    # Default to the Windows blue of the current version, if we know it
     system_version = release()
-
-    if system_version in ["10", "11"]:
-        colour = f"windows_{system_version}_blue"
-        artcolour = f"windows_{system_version}_blue"
-    else:
-        colour = "cyan"
-        artcolour = "cyan"
-
-    if args.logo:
-        only_ascii = True
-
-    if args.stdout:
-        stdout = True
-
-    if args.noart:
-        display_art = False
-
-    if args.art:
-        art = " ".join(args.art)
-
-    if args.colour:
-        colour = " ".join(args.colour)
-
-    if args.artcolour:
-        artcolour = " ".join(args.artcolour)
+    default_colour = (
+        f"windows_{system_version}_blue"
+        if system_version in {"10", "11"}
+        else "cyan"
+    )
 
     nf = Neofetch(
-        colour=colour,
-        art_colour=artcolour,
-        art=art,
-        display_art=display_art,
-        only_ascii=only_ascii,
-        stdout=stdout
+        colour=" ".join(args.colour) if args.colour else default_colour,
+        art_colour=" ".join(args.artcolour) if args.artcolour else default_colour,
+        art=" ".join(args.art) if args.art else None,
+        display_art=not args.noart,
+        only_ascii=args.logo,
+        stdout=args.stdout
     )
 
-    print(
-        nf.pretty_print(ignore_list=args.ignore)
-    )
+    print(nf.pretty_print(ignore_list=args.ignore))
 
 
 def main() -> None:
-    """ Main function that prins everything for the user. """
+    """ Main function that prints everything for the user. """
+    # Piped/redirected output falls back to the ANSI codepage, which can't encode the art
+    if isinstance(sys.stdout, TextIOWrapper):
+        sys.stdout.reconfigure(encoding="utf-8")
+
     try:
         shell()
     except KeyboardInterrupt:

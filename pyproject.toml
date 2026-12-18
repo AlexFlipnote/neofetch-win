@@ -1,16 +1,13 @@
 [build-system]
-requires = ["setuptools", "wheel"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
-
-[tool.pdm.source]
-name = "public"
-url = "https://github.com/AlexFlipnote/neofetch-win"
 
 [project]
 name = "neofetch-win"
 description = "neofetch, but for Windows"
 requires-python = ">=3.11.0"
-license = {text = "MIT"}
+license = "MIT"
+license-files = ["LICENSE"]
 
 dynamic = ["version"]
 readme = "README.md"
@@ -27,7 +24,10 @@ Homepage = "https://github.com/AlexFlipnote/neofetch-win"
 Repository = "https://github.com/AlexFlipnote/neofetch-win"
 
 [project.optional-dependencies]
-dev = ["pyright", "ruff", "toml"]
+dev = [
+  "ruff>=0.11.13",
+  "ty>=1.4.0",
+]
 
 [project.scripts]
 neofetch = "neofetch_win.__main__:main"
@@ -37,7 +37,6 @@ packages = ["neofetch_win"]
 
 [tool.setuptools.dynamic]
 version = {attr = "neofetch_win.__version__"}
-readme = {file = ["README.md"]}
 
 [tool.ruff]
 target-version = "py311"
@@ -131,6 +130,7 @@ ignore = [
   "FURB103",  # write-whole-file
 
   # Pylint Warnings
+  "PLW0717",  # Try clause contains too many statements
   "PLW2901",  # Overwrite loop control variable
 
   # Type hints
@@ -138,6 +138,9 @@ ignore = [
 
   # Variable shadowing
   "A005",  # Files
+
+  # Import conventions
+  "ICN001",  # Unconventional import alias (e.g. datetime as dt)
 ]
 
 [tool.ruff.format]
@@ -145,24 +148,12 @@ quote-style = "double"
 indent-style = "space"
 line-ending = "auto"
 
-[tool.pyright]
-reportOptionalOperand = "none"
-reportOptionalSubscript = "none"
-reportOptionalMemberAccess = "none"
-reportUnnecessaryTypeIgnoreComment = "warning"
-typeCheckingMode = "basic"
-pythonVersion = "3.11"
+[tool.ty.environment]
+python-version = "3.11"
+python-platform = "win32"
 
-include = [
-  "neofetch_win/*.py",
-]
+[tool.ty.src]
+include = ["neofetch_win"]
 
-exclude = [
-  "**/__pycache__",
-  "**/*.pyc",
-  "*.egg-info",
-  ".venv",
-  "build",
-  "docs",
-  "dist",
-]
+[tool.ty.rules]
+unused-type-ignore-comment = "warn"

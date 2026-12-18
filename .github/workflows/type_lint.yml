@@ -4,43 +4,42 @@ on:
   pull_request:
     types: [opened, reopened, synchronize]
 
+permissions:
+  contents: read
+
 jobs:
   ruff:
     name: Ruff
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     steps:
       - name: Fetch PR
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
 
-      - name: Install Python
-        uses: actions/setup-python@v4
+      - name: Install uv
+        uses: astral-sh/setup-uv@v8.0.0
         with:
           python-version: "3.11"
 
       - name: Install dependencies
-        run: make install_dev
+        run: uv sync --all-extras
 
       - name: Run Ruff
-        run: make lint
+        run: uv run ruff check --config pyproject.toml
 
-  pyright:
-    name: Pyright
-    runs-on: ubuntu-latest
+  ty:
+    name: ty
+    runs-on: windows-latest
     steps:
       - name: Fetch PR
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
 
-      - name: Install Python
-        uses: actions/setup-python@v4
+      - name: Install uv
+        uses: astral-sh/setup-uv@v8.0.0
         with:
           python-version: "3.11"
 
       - name: Install dependencies
-        run: make install_dev
+        run: uv sync --all-extras
 
-      - name: Run Pyright
-        run: make type
+      - name: Run ty
+        run: uv run ty check

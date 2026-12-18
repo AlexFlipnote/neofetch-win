@@ -1,4 +1,5 @@
-__version__ = "1.4.4"
+__version__ = "1.5.0"
 
-# flake8: noqa: F401
 from .neofetch import Neofetch
+
+__all__ = ["Neofetch", "__version__"]

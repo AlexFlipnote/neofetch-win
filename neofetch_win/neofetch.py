@@ -4,27 +4,43 @@ import shutil
 import socket
 import time
 
+from collections.abc import Callable
+from itertools import starmap, zip_longest
 from platform import release
 from unicodedata import east_asian_width
+
 from wmi import WMI, _wmi_class
 
 from . import art
+
+COMPONENTS: tuple[str, ...] = (
+    "title", "underline", "os", "uptime", "ip", "motherboard",
+    "cpu", "gpu", "ram", "disk", "linebreak", "colours_1", "colours_2",
+)
 
 
 class Ansi:
     reset = "\x1b[0m"
 
+    black = "\x1b[38;5;0m"
     blue = "\x1b[38;5;39m"
     cyan = "\x1b[38;5;51m"
     green = "\x1b[38;5;40m"
     grey = "\x1b[38;5;240m"
     magenta = "\x1b[38;5;201m"
     red = "\x1b[38;5;196m"
-    white = "\x1b[38;21m"
+    white = "\x1b[38;5;15m"
     yellow = "\x1b[38;5;226m"
 
     windows_10_blue = "\x1b[38;2;0;192;225m"
     windows_11_blue = "\x1b[38;2;0;120;212m"
+
+
+AVAILABLE_COLOURS: tuple[str, ...] = (
+    "black", "red", "green", "yellow",
+    "blue", "magenta", "cyan", "white",
+    "windows_10_blue", "windows_11_blue",
+)
 
 
 class Neofetch:
@@ -64,7 +80,7 @@ class Neofetch:
         -------
             The readable number
         """
-        for unit in ["", "Ki", "Mi", "Gi", "Ti", "Pi", "Ei", "Zi"]:
+        for unit in ("", "Ki", "Mi", "Gi", "Ti", "Pi", "Ei", "Zi"):
             if abs(num) < 1024.0:
                 return f"{num:3.1f}{unit}{suffix}"
             num /= 1024.0
@@ -88,11 +104,6 @@ class Neofetch:
 
         return f"{self.colour}{text}{Ansi.reset}"
 
-    def disk_space(self, partition: str) -> tuple[int, int, int]:
-        """ Get the disk space of a given partition. """
-        total, used, free = shutil.disk_usage(partition)
-        return total, used, free
-
     def colours(self, colour: str | None = None) -> str:
         """
         Colour validator to use for printing.
@@ -106,21 +117,15 @@ class Neofetch:
         -------
             The validated colour
         """
-        clist = [
-            "black", "red", "green", "yellow",
-            "blue", "magenta", "cyan", "white",
-            "windows_10_blue", "windows_11_blue"
-        ]
+        if not colour:
+            return Ansi.reset
 
-        if colour:
-            if colour.lower() not in clist:
-                possible_colours = ", ".join(clist)
-                print(f"Possible colours: {possible_colours}")
-                return Ansi.reset
+        colour = colour.lower()
+        if colour not in AVAILABLE_COLOURS:
+            print(f"Possible colours: {', '.join(AVAILABLE_COLOURS)}")
+            return Ansi.reset
 
-            return getattr(Ansi, colour.lower(), Ansi.reset)
-
-        return Ansi.reset
+        return getattr(Ansi, colour)
 
     def get_str_width(self, text: str) -> int:
         """
@@ -135,85 +140,56 @@ class Neofetch:
         -------
             The width of the text
         """
-        length = 0
-        for c in text:
-            if east_asian_width(c) in "FWA":
-                length += 2
-            else:
-                length += 1
-        return length
+        return sum(2 if east_asian_width(c) in "FWA" else 1 for c in text)
 
     def get_art(self) -> list[str]:
-        """ Get a .txt art file. """
-        system_version = release()
-        try:
-            ascii_art = (
-                getattr(art, f"windows_{system_version}")
-                if system_version in ["10", "11"] else
-                art.windows_11
-            )
-        except AttributeError:
-            ascii_art = art.windows_11
-
-        lines = ascii_art
+        """ Get the ascii art, either a custom .txt file or the default for the current Windows version. """
+        lines: list[str] = getattr(art, f"windows_{release()}", art.windows_11)
 
         if self.art:
             try:
                 with open(self.art, encoding="utf-8") as f:
                     lines = f.read().splitlines()
             except FileNotFoundError:
-                lines = ascii_art
+                print(f"Art file not found: {self.art}, using default art")
 
-        longest = sorted(lines, key=len, reverse=True)
-        self.spacing = len(longest[0])
-
+        self.spacing = max((len(line) for line in lines), default=0)
         return lines
 
     @property
     def colour_blocks(self) -> tuple[str, str]:
-        """ Return the colour blocks. """
+        """ The two rows of terminal colour blocks. """
         if self.stdout:
             return "", ""
 
-        rows_1 = []
-        rows_2 = []
+        row_1 = "".join(f"\033[{i}m\033[{i + 10}m   " for i in range(30, 38))
+        row_2 = "".join(f"\033[38;5;{i}m\033[48;5;{i}m   " for i in range(8, 16))
 
-        for i in range(30, 38):
-            rows_1.append(f"\033[{i}\033[{i + 10}m   ")
-        rows_1.append("\033[m")
-
-        for i in range(8, 16):
-            rows_2.append(f"\033[38;5;{i}m\033[48;5;{i}m   ")
-        rows_2.append("\033[m")
-
-        return (
-            "".join(rows_1),
-            "".join(rows_2)
-        )
+        return f"{row_1}\033[m", f"{row_2}\033[m"
 
     @property
     def local_ip(self) -> str:
-        """ Gets the local IP on your curent machine. """
+        """ The local IP of the current machine. """
         try:
-            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            s.connect(("8.8.8.8", 80))
-            return s.getsockname()[0]
-        except Exception:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                s.connect(("8.8.8.8", 80))
+                return s.getsockname()[0]
+        except OSError:
             return "Not found..."
 
     @property
     def username(self) -> str:
-        """ Get the machine username. """
+        """ The machine username. """
         return getpass.getuser()
 
     @property
     def hostname(self) -> str:
-        """ Gets your lovely hostname, everyone loves that. """
+        """ Your lovely hostname, everyone loves that. """
         return socket.gethostname()
 
     @property
     def os(self) -> str:
-        """ Finds out what OS you're currently on. """
+        """ The OS you're currently on. """
         data = self.wmi.query("SELECT Name FROM Win32_OperatingSystem")
 
         try:
@@ -223,35 +199,30 @@ class Neofetch:
 
     @property
     def uptime(self) -> str:
-        """ Get the device uptime. """
+        """ The device uptime. """
         delta = round(time.time() - psutil.boot_time())
 
-        hours, remainder = divmod(int(delta), 3600)
+        hours, remainder = divmod(delta, 3600)
         minutes, seconds = divmod(remainder, 60)
         days, hours = divmod(hours, 24)
 
         def include_s(text: str, num: int) -> str:
             return f"{num} {text}{'' if num == 1 else 's'}"
 
-        d = include_s("day", days)
-        h = include_s("hour", hours)
-        m = include_s("minute", minutes)
-        s = include_s("second", seconds)
+        units = [("day", days), ("hour", hours), ("minute", minutes), ("second", seconds)]
 
-        if days:
-            output = f"{d}, {h}, {m} and {s}"
-        elif hours:
-            output = f"{h}, {m} and {s}"
-        elif minutes:
-            output = f"{m} and {s}"
-        else:
-            output = s
+        # Drop leading empty units, seconds are always shown
+        while len(units) > 1 and not units[0][1]:
+            units.pop(0)
 
-        return output
+        *rest, last = starmap(include_s, units)
+        if not rest:
+            return last
+        return f"{', '.join(rest)} and {last}"
 
     @property
     def gpu(self) -> list[str]:
-        """ Obtains the current GPUs in use. """
+        """ The current GPUs in use. """
         data = self.wmi.query("SELECT Name FROM Win32_VideoController")
         if not data:
             return ["Unknown GPU"]
@@ -259,15 +230,15 @@ class Neofetch:
 
     @property
     def cpu(self) -> str:
-        """ Get the current CPU you got. """
+        """ The current CPU you got. """
         data = self.wmi.query("SELECT Name FROM Win32_Processor")
         if not data:
             return "Not found...??"
-        return data[0].Name
+        return data[0].Name.strip()
 
     @property
     def motherboard(self) -> str:
-        """ Find the current motherboard you got. """
+        """ The current motherboard you got. """
         data = self.wmi.query("SELECT Manufacturer, Product FROM Win32_BaseBoard")
         if not data:
             return "Not found...??"
@@ -275,33 +246,54 @@ class Neofetch:
 
     @property
     def ram(self) -> str:
-        """ Get RAM used/free/total. """
+        """ RAM used/total. """
         ram = psutil.virtual_memory()
-        used = self.readable(ram.used)
-        total = self.readable(ram.total)
-
         percent_used = round(ram.used / ram.total * 100, 2)
-
-        return f"{used} / {total} ({percent_used}%)"
+        return f"{self.readable(ram.used)} / {self.readable(ram.total)} ({percent_used}%)"
 
     @property
     def partitions(self) -> list[str]:
-        """ Find the disk partitions on current OS. """
-        parts = psutil.disk_partitions()
+        """ The disk partitions on current OS. """
         listparts = []
 
-        for g in parts:
+        for part in psutil.disk_partitions():
             try:
-                total, used, _ = self.disk_space(g.device)
-                percent_used = round(used / total * 100, 2)
-                listparts.append(
-                    f"      {g.device[:2]} {self.readable(used)} / "
-                    f"{self.readable(total)} ({percent_used}%)"
-                )
-            except PermissionError:
+                total, used, _ = shutil.disk_usage(part.device)
+            except OSError:
                 continue
 
-        return listparts
+            percent_used = round(used / total * 100, 2)
+            listparts.append(
+                f"{part.device[:2]} {self.readable(used)} / "
+                f"{self.readable(total)} ({percent_used}%)"
+            )
+
+        return listparts or ["Not found..."]
+
+    def _component_builders(self) -> dict[str, Callable[[], list[str]]]:
+        """ Lazy builders for every component, so ignored ones never get queried. """
+        def header() -> str:
+            return f"{self.username}@{self.hostname}"
+
+        def labelled(label: str, values: list[str], indent: int) -> list[str]:
+            first, *rest = values
+            return [f"{self.colourize(label)}: {first}", *(f"{' ' * indent}{v}" for v in rest)]
+
+        return {
+            "title": lambda: [f"{self.colourize(self.username)}@{self.colourize(self.hostname)}"],
+            "underline": lambda: ["-" * self.get_str_width(header())],
+            "os": lambda: [f"{self.colourize('OS')}: {self.os}"],
+            "uptime": lambda: [f"{self.colourize('Uptime')}: {self.uptime}"],
+            "ip": lambda: [f"{self.colourize('Local IP')}: {self.local_ip}"],
+            "motherboard": lambda: [f"{self.colourize('Motherboard')}: {self.motherboard}"],
+            "cpu": lambda: [f"{self.colourize('CPU')}: {self.cpu}"],
+            "gpu": lambda: labelled("GPU", self.gpu, indent=5),
+            "ram": lambda: [f"{self.colourize('Memory')}: {self.ram}"],
+            "disk": lambda: labelled("Disk", self.partitions, indent=6),
+            "linebreak": lambda: [""],
+            "colours_1": lambda: [self.colour_blocks[0]],
+            "colours_2": lambda: [self.colour_blocks[1]],
+        }
 
     def pretty_print(self, ignore_list: list[str] | None = None) -> str:
         """
@@ -316,79 +308,25 @@ class Neofetch:
         -------
             The pretty printed output
         """
-        ignore_list = ignore_list or []
-        art = self.get_art()
+        ignore = set(ignore_list or [])
 
-        headerline = f"{self.colourize(self.username)}@{self.colourize(self.hostname)}"
-        headerline_nocolour = f"{self.username}@{self.hostname}"
-        underlines = "".join(["-" for _ in range(self.get_str_width(headerline_nocolour))])
+        components: list[str] = []
+        if not self.only_ascii:
+            for name, build in self._component_builders().items():
+                if name not in ignore:
+                    components.extend(build())
 
-        components = []
+        if not self.display_art:
+            return "\n".join(components)
 
-        more_disk = self.partitions[1:] or None
-
-        gpus = self.gpu
-        more_gpus = gpus[1:] or None
-
-        colours_row_1, colours_row_2 = self.colour_blocks
-
-        components_list: list[tuple[str, str]] = [
-            ("title", headerline),
-            ("underline", underlines),
-            ("os", f"{self.colourize('OS')}: {self.os}"),
-            ("uptime", f"{self.colourize('Uptime')}: {self.uptime}"),
-            ("ip", f"{self.colourize('Local IP')}: {self.local_ip}"),
-            ("motherboard", f"{self.colourize('Motherboard')}: {self.motherboard}"),
-            ("cpu", f"{self.colourize('CPU')}: {self.cpu}"),
-            ("gpu", f"{self.colourize('GPU')}: {self.gpu[0]}"),
-            ("ram", f"{self.colourize('Memory')}: {self.ram}"),
-            ("disk", f"{self.colourize('Disk')}: {self.partitions[0].strip()}"),
-            ("linebreak", ""),
-            ("colours_1", colours_row_1),
-            ("colours_2", colours_row_2)
-        ]
-
-        for name, info in components_list:
-            if (name in ignore_list) or self.only_ascii:
-                continue
-
-            components.append(info)
-            if name == "disk" and more_disk:
-                for g in more_disk:
-                    components.append(g)
-
-            if name == "gpu" and more_gpus:
-                for g in more_gpus:
-                    components.append(f"     {g}")
-
-        build_print = []
+        art_lines = self.get_art()
         spacing = 6 + self.spacing
 
-        if self.display_art:
-            if len(art) > len(components):  # Prefer the bigger array to iterate over
-                for index, art_line in enumerate(art):
-                    line = f"{art_line:<{spacing}}"
-
-                    if not self.stdout:
-                        line = f"{self.art_colour}{line}{Ansi.reset}"
-
-                    if index < len(components):
-                        line += components[index]
-
-                    build_print.append(line)
-
-            else:
-                for index, component in enumerate(components):
-                    line = f"{art[index]:<{spacing}}" if index < len(art) else f"{'':<{spacing}}"
-
-                    if not self.stdout:
-                        line = f"{self.art_colour}{line}{Ansi.reset}"
-
-                    line += component
-
-                    build_print.append(line)
-
-        else:
-            build_print = components
+        build_print = []
+        for art_line, component in zip_longest(art_lines, components, fillvalue=""):
+            line = f"{art_line:<{spacing}}"
+            if not self.stdout:
+                line = f"{self.art_colour}{line}{Ansi.reset}"
+            build_print.append(line + component)
 
         return "\n".join(build_print)
